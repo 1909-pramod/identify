@@ -1,33 +1,153 @@
-# Go Gin + GORM Authenticator
+# identify
 
-A minimal authentication identity resolver supporting multiple credential types
-using a single credential table.
+A modular authentication service that acts as an auth layer for backend applications.
+Instead of integrating each service directly with Google, LDAP, SAML, or other providers,
+backends integrate once with **identify** and let it handle provider complexity.
 
 ## Features
 
-- Unified identity model
-- Multiple credential types (JWT, API key, session, basic)
-- Gin middleware injection
-- SQLite default DB for easy testing
+- **Pluggable provider system** — each auth scheme is a self-contained `Provider` that self-enables/disables based on config
+- **Basic auth** — `Basic base64(username:password)` with bcrypt password verification
+- **Internal JWT** — HMAC-SHA256 signed JWTs validated cryptographically (tokens never stored in DB)
+- **Google OIDC** — Google ID tokens validated against Google's JWKS; identities auto-created on first login
+- **Unified identity model** — all providers resolve to a single `Identity` struct injected into Gin context
+- **External provider linking** — `ProviderLink` table maps external `sub` claims to internal identities; one user can link multiple providers
+- **Safe startup** — server refuses to start if no providers are active
 
-## Run
+## Quick start
 
 ```bash
-go mod tidy
+# Basic auth only
+ENABLED_PROVIDERS=basic go run main.go
+
+# Basic auth + internal JWTs
+ENABLED_PROVIDERS=basic,jwt JWT_SECRET=your-secret go run main.go
+
+# Basic auth + JWTs + Google OIDC
+ENABLED_PROVIDERS=basic,jwt,google \
+JWT_SECRET=your-secret \
+GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com \
 go run main.go
 ```
 
-Server starts at http://localhost:8080
+Server starts at `http://localhost:8080`.
 
-## Test
+## Environment variables
 
-Send header:
+`ENABLED_PROVIDERS` is the single on/off switch for all providers. Any provider
+not listed is never initialised, even if its other env vars are set.
 
-Authorization: ApiKey my-secret-key
+| Variable | Required by | Effect when unset |
+|---|---|---|
+| `ENABLED_PROVIDERS` | Registry | No providers active — server refuses to start |
+| `JWT_SECRET` | `jwt` provider | Provider init returns `ErrDisabled` |
+| `GOOGLE_CLIENT_ID` | `google` provider | Provider init returns `ErrDisabled` |
 
-## Extend
+## Endpoints
 
-- Add Redis cache
-- Add RBAC roles
-- Add token issuing endpoints
-- Add org tenancy
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/me` | Returns the resolved `Identity` for the current request |
+
+## Authentication schemes
+
+### Basic auth
+
+Credentials stored in the `credentials` table with `type = "basic"`.
+`Value` = username, `Secret` = bcrypt hash of the password.
+
+```
+Authorization: Basic base64(username:password)
+```
+
+### Internal JWT (Bearer)
+
+JWTs signed with `JWT_SECRET` using HMAC-SHA256. The `sub` claim must match
+`Identity.PrimaryIdentifier`. Tokens are **not** stored in the database.
+
+```
+Authorization: Bearer <hs256-signed-jwt>
+```
+
+### Google OIDC (Bearer)
+
+Standard Google ID tokens obtained via Google Sign-In. On first login, `identify`
+automatically creates an `Identity` and a `ProviderLink` (keyed by Google's stable
+`sub` claim). Subsequent logins resolve via the link.
+
+```
+Authorization: Bearer <google-id-token>
+```
+
+The service differentiates internal JWTs from Google tokens by inspecting the
+signing algorithm (`HS256` vs `RS256`) and the `iss` claim — no extra header needed.
+
+## Integrating with a backend
+
+### Gin middleware
+
+```go
+import (
+    "identify/auth"
+    "identify/middleware"
+)
+
+// Point at your identify instance's registry, or embed identify as a library.
+r.Use(middleware.AuthMiddleware(registry))
+
+r.GET("/protected", func(c *gin.Context) {
+    identity, _ := c.Get("identity")
+    // identity is *models.Identity
+})
+```
+
+### HTTP API
+
+Any language can integrate by forwarding the `Authorization` header to identify
+and using the resolved identity from `GET /me`.
+
+## Adding a new provider
+
+1. Implement `auth.Provider` in `auth/<name>.go`:
+   ```go
+   type MyProvider struct { ... }
+
+   func (p *MyProvider) Name() string                    { return "myprovider" } // used in ENABLED_PROVIDERS
+   func (p *MyProvider) Init(ctx context.Context) error  { ... } // return ErrDisabled or init error
+   func (p *MyProvider) Prefix() string                  { return "MyScheme " }
+   func (p *MyProvider) Resolve(ctx context.Context, value string) (*models.Identity, error) { ... }
+   ```
+2. Add it to the `providers` slice in `main.go` — nothing else changes.
+3. Enable it by adding its name to `ENABLED_PROVIDERS`.
+
+## Project structure
+
+```
+identify/
+├── auth/
+│   ├── provider.go      # Provider interface, ErrSkip, ErrDisabled
+│   ├── registry.go      # Registry: Register, Ready, ResolveFromHeader
+│   ├── basic.go         # Basic auth (bcrypt)
+│   ├── jwt.go           # Internal HMAC-SHA256 JWT
+│   ├── oidc.go          # Generic OIDC provider
+│   └── google.go        # Google OIDC convenience constructor
+├── database/
+│   └── db.go            # GORM + SQLite connection
+├── middleware/
+│   └── auth.go          # Gin AuthMiddleware
+├── models/
+│   ├── identity.go      # Identity model
+│   ├── credential.go    # Credential model (basic auth, API keys, sessions)
+│   └── provider_link.go # ProviderLink model (external sub → Identity)
+└── main.go
+```
+
+## Roadmap
+
+- [ ] Token issuance endpoints (exchange external token for internal JWT)
+- [ ] API key + session management endpoints
+- [ ] RBAC / access control (Casbin)
+- [ ] Additional OIDC providers (GitHub, Azure AD, Okta)
+- [ ] SAML provider
+- [ ] Go SDK for embedding in other services
+- [ ] PostgreSQL support for production deployments

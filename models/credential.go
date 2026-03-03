@@ -14,8 +14,9 @@ const (
 type Credential struct {
     ID uint `gorm:"primaryKey"`
 
-    Type  CredentialType `gorm:"index"`
-    Value string         `gorm:"uniqueIndex"`
+    Type   CredentialType `gorm:"index"`
+    Value  string         `gorm:"uniqueIndex"`
+    Secret string         // bcrypt hash for basic auth; empty for other types
 
     IdentityID uint
     Identity   Identity
