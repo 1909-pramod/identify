@@ -13,6 +13,7 @@ import (
 	"identify/rbac"
 	"log"
 
+	"github.com/casbin/casbin/v2"
 	"github.com/gin-gonic/gin"
 )
 
@@ -62,8 +63,11 @@ func main() {
 	protected := r.Group("/")
 	protected.Use(middleware.AuthMiddleware(registry))
 
+	// enforcer is nil when RBAC is disabled; MeHandler and Check use it optionally.
+	var enforcer *casbin.Enforcer
 	if cfg.RBACEnabled {
-		enforcer, err := rbac.NewEnforcer(database.DB, rbac.MatchMode(cfg.RBACMatchMode))
+		var err error
+		enforcer, err = rbac.NewEnforcer(database.DB, rbac.MatchMode(cfg.RBACMatchMode))
 		if err != nil {
 			log.Fatalf("rbac: failed to initialise enforcer: %v", err)
 		}
@@ -76,6 +80,7 @@ func main() {
 		protected.DELETE("/rbac/permissions", rbacHandler.RemovePermission)
 		protected.GET("/rbac/users/:id/roles", rbacHandler.GetUserRoles)
 		protected.GET("/rbac/roles/:role/permissions", rbacHandler.GetRolePermissions)
+		protected.POST("/rbac/check", rbacHandler.Check)
 
 		// Resource hierarchy endpoints are only meaningful in hierarchy mode.
 		if cfg.RBACMatchMode == string(rbac.MatchHierarchy) {
@@ -84,10 +89,8 @@ func main() {
 		}
 	}
 
-	protected.GET("/me", func(c *gin.Context) {
-		identity, _ := c.Get("identity")
-		c.JSON(200, identity)
-	})
+	meHandler := handlers.NewMeHandler(enforcer, cfg.RBACSuperAdmins)
+	protected.GET("/me", meHandler.Get)
 
 	protected.POST("/api-keys", apiKeyHandler.Create)
 	protected.GET("/api-keys", apiKeyHandler.List)

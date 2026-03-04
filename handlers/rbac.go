@@ -145,6 +145,38 @@ func (h *RBACHandler) GetRolePermissions(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"permissions": permissions})
 }
 
+// checkReq is the request body for POST /rbac/check.
+type checkReq struct {
+	Subject  string `json:"subject" binding:"required"`
+	Domain   string `json:"domain" binding:"required"`
+	Resource string `json:"resource" binding:"required"`
+	Action   string `json:"action" binding:"required"`
+}
+
+// Check POST /rbac/check
+// Lets any authenticated caller (typically a backend service) ask whether a
+// given subject may perform an action on a resource within a domain.
+// Body: {subject, domain, resource, action}
+// Response: {"allowed": true|false}
+//
+// This endpoint is itself subject to RBAC, so the calling service needs a
+// policy that permits it (or must be a superadmin).
+func (h *RBACHandler) Check(c *gin.Context) {
+	var req checkReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	allowed, err := h.enforcer.Enforce(req.Subject, req.Domain, req.Resource, req.Action)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "check failed"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"allowed": allowed})
+}
+
 // resourceLinkReq is the request body for resource hierarchy link creation / removal.
 // Used only when RBAC_MATCH_MODE=hierarchy.
 type resourceLinkReq struct {

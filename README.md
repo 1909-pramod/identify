@@ -64,7 +64,7 @@ not listed is never initialised, even if its other env vars are set.
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/me` | Returns the resolved `Identity` for the current request |
+| `GET` | `/me` | Returns the resolved `Identity`; includes `roles` and `is_super_admin` when `RBAC_ENABLED=true` |
 | `POST` | `/api-keys` | Create a new API key |
 | `GET` | `/api-keys` | List all API keys for the current identity |
 | `DELETE` | `/api-keys/:id` | Revoke an API key |
@@ -76,6 +76,7 @@ not listed is never initialised, even if its other env vars are set.
 
 | Method | Path | Description |
 |---|---|---|
+| `POST` | `/rbac/check` | Check if a subject can perform an action on a resource in a domain |
 | `POST` | `/rbac/roles` | Assign a role to a user in a domain |
 | `DELETE` | `/rbac/roles` | Remove a role from a user in a domain |
 | `POST` | `/rbac/permissions` | Add a permission to a role in a domain |
@@ -211,6 +212,40 @@ curl -X POST /rbac/permissions -d '{"role":"viewer","domain":"acme","resource":"
 ```
 
 A `viewer` accessing `/projects/acme/milestones/v1/tasks/42` is allowed because Casbin walks the `g2` chain upward and finds the matching policy at `/projects/acme`.
+
+### Checking access from an external service
+
+`POST /rbac/check` lets any authenticated backend ask whether a subject can perform an action on a resource, without running Casbin itself.
+
+```bash
+# Does bob have GET access to /projects/acme in domain acme?
+curl -X POST http://localhost:8080/rbac/check \
+  -H "Authorization: Bearer <service-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"subject":"bob","domain":"acme","resource":"/projects/acme","action":"GET"}'
+```
+
+```json
+{"allowed": true}
+```
+
+The calling service authenticates with its own credential and needs a policy permitting it to call `/rbac/check` (or must be a superadmin).
+
+### GET /me with RBAC
+
+When `RBAC_ENABLED=true`, `/me` includes the caller's roles and superadmin status:
+
+```json
+{
+  "id": 1,
+  "primary_identifier": "bob",
+  "identifier_group_name": "acme",
+  "user_type": "user",
+  "roles": ["editor", "viewer"]
+}
+```
+
+Superadmins receive `"is_super_admin": true` instead of a roles list.
 
 ### Superadmins
 
