@@ -10,6 +10,7 @@ import (
 	"identify/handlers"
 	"identify/middleware"
 	"identify/models"
+	"identify/rbac"
 	"log"
 
 	"github.com/gin-gonic/gin"
@@ -29,6 +30,10 @@ func main() {
 		providers.NewJWTProvider(database.DB, cfg.JWTSecret),
 		// Basic auth.
 		providers.NewBasicProvider(database.DB),
+		// API key — reads X-Api-Key header (middleware converts to synthetic prefix).
+		providers.NewAPIKeyProvider(database.DB),
+		// Session — opaque tokens via "Session <token>" Authorization header.
+		providers.NewSessionProvider(database.DB),
 		// Google OIDC — self-disables when GoogleClientID is empty.
 		oidcprovider.NewGoogleProvider(database.DB, cfg.GoogleClientID),
 	}
@@ -44,20 +49,53 @@ func main() {
 	}
 
 	tokenHandler := handlers.NewTokenHandler(registry, database.DB, cfg)
+	apiKeyHandler := handlers.NewAPIKeyHandler(database.DB)
+	sessionHandler := handlers.NewSessionHandler(database.DB, cfg)
 
 	r := gin.Default()
 
 	// Public — no auth required.
-	r.POST("/auth", tokenHandler.Issue)    // credential → new JWT
+	r.POST("/auth", tokenHandler.Issue)     // credential → new JWT
 	r.POST("/token", tokenHandler.Validate) // JWT → identity + expiry
 
 	// Protected — identity injected by AuthMiddleware.
 	protected := r.Group("/")
 	protected.Use(middleware.AuthMiddleware(registry))
+
+	if cfg.RBACEnabled {
+		enforcer, err := rbac.NewEnforcer(database.DB, rbac.MatchMode(cfg.RBACMatchMode))
+		if err != nil {
+			log.Fatalf("rbac: failed to initialise enforcer: %v", err)
+		}
+		protected.Use(middleware.AuthzMiddleware(enforcer, cfg.RBACSuperAdmins))
+
+		rbacHandler := handlers.NewRBACHandler(enforcer)
+		protected.POST("/rbac/roles", rbacHandler.AssignRole)
+		protected.DELETE("/rbac/roles", rbacHandler.RemoveRole)
+		protected.POST("/rbac/permissions", rbacHandler.AddPermission)
+		protected.DELETE("/rbac/permissions", rbacHandler.RemovePermission)
+		protected.GET("/rbac/users/:id/roles", rbacHandler.GetUserRoles)
+		protected.GET("/rbac/roles/:role/permissions", rbacHandler.GetRolePermissions)
+
+		// Resource hierarchy endpoints are only meaningful in hierarchy mode.
+		if cfg.RBACMatchMode == string(rbac.MatchHierarchy) {
+			protected.POST("/rbac/resources", rbacHandler.AddResourceLink)
+			protected.DELETE("/rbac/resources", rbacHandler.RemoveResourceLink)
+		}
+	}
+
 	protected.GET("/me", func(c *gin.Context) {
 		identity, _ := c.Get("identity")
 		c.JSON(200, identity)
 	})
+
+	protected.POST("/api-keys", apiKeyHandler.Create)
+	protected.GET("/api-keys", apiKeyHandler.List)
+	protected.DELETE("/api-keys/:id", apiKeyHandler.Revoke)
+
+	protected.POST("/sessions", sessionHandler.Create)
+	protected.GET("/sessions", sessionHandler.List)
+	protected.DELETE("/sessions/:id", sessionHandler.Revoke)
 
 	r.Run(":" + cfg.Port)
 }

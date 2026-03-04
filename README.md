@@ -8,11 +8,14 @@ backends integrate once with **identify** and let it handle provider complexity.
 
 - **Pluggable provider system** — each auth scheme is a self-contained `Provider` that self-enables/disables based on config
 - **Basic auth** — `Basic base64(username:password)` with bcrypt password verification
-- **Token issuance** — `POST /token` exchanges any supported credential for an internally-issued HMAC-SHA256 JWT stored in the DB (enables revocation)
-- **Internal JWT** — HMAC-SHA256 signed JWTs; tokens issued via `/token` are tracked by `jti` in the DB; legacy sub-only tokens remain backward compatible
+- **API keys** — opaque tokens via `X-Api-Key` header; full create/list/revoke lifecycle
+- **Session tokens** — opaque tokens via `Authorization: Session <token>`; full create/list/revoke lifecycle
+- **Token issuance** — `POST /auth` exchanges any supported credential for an internally-issued HMAC-SHA256 JWT stored in the DB (enables revocation)
+- **Internal JWT** — HMAC-SHA256 signed JWTs; tokens issued via `/auth` are tracked by `jti` in the DB; legacy sub-only tokens remain backward compatible
 - **Google OIDC** — Google ID tokens validated against Google's JWKS; identities auto-created on first login
 - **Unified identity model** — all providers resolve to a single `Identity` struct injected into Gin context
 - **External provider linking** — `ProviderLink` table maps external `sub` claims to internal identities; one user can link multiple providers
+- **Domain RBAC** — Casbin-backed role-based access control scoped to each identity's group/tenant; opt-in via `RBAC_ENABLED`
 - **Safe startup** — server refuses to start if no providers are active
 
 ## Quick start
@@ -43,14 +46,44 @@ not listed is never initialised, even if its other env vars are set.
 | `ENABLED_PROVIDERS` | Registry | No providers active — server refuses to start |
 | `JWT_SECRET` | `jwt` provider | Provider init returns `ErrDisabled` |
 | `GOOGLE_CLIENT_ID` | `google` provider | Provider init returns `ErrDisabled` |
-| `TOKEN_LIFETIME_SECONDS` | `POST /token` | Defaults to `3600` (1 hour) |
+| `TOKEN_LIFETIME_SECONDS` | `POST /auth`, sessions | Defaults to `3600` (1 hour) |
+| `RBAC_ENABLED` | RBAC middleware | RBAC disabled; all authenticated requests pass through |
+| `RBAC_SUPERADMIN` | RBAC middleware | No superadmins; all users subject to policy |
+| `RBAC_MATCH_MODE` | RBAC middleware | Defaults to `exact`; also accepts `glob`, `hierarchy` |
 
 ## Endpoints
 
-| Method | Path | Auth | Description |
-|---|---|---|---|
-| `POST` | `/token` | Any scheme | Exchange any credential for an internally-issued JWT |
-| `GET` | `/me` | Required | Returns the resolved `Identity` for the current request |
+### Public
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/auth` | Exchange any credential for an internally-issued JWT |
+| `POST` | `/token` | Validate a JWT and return the resolved identity + expiry |
+
+### Protected (authentication required)
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/me` | Returns the resolved `Identity` for the current request |
+| `POST` | `/api-keys` | Create a new API key |
+| `GET` | `/api-keys` | List all API keys for the current identity |
+| `DELETE` | `/api-keys/:id` | Revoke an API key |
+| `POST` | `/sessions` | Create a new session token |
+| `GET` | `/sessions` | List all sessions for the current identity |
+| `DELETE` | `/sessions/:id` | Revoke a session |
+
+### RBAC management (requires `RBAC_ENABLED=true`; superadmin or policy-permitted)
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/rbac/roles` | Assign a role to a user in a domain |
+| `DELETE` | `/rbac/roles` | Remove a role from a user in a domain |
+| `POST` | `/rbac/permissions` | Add a permission to a role in a domain |
+| `DELETE` | `/rbac/permissions` | Remove a permission from a role in a domain |
+| `GET` | `/rbac/users/:id/roles` | List roles for a user in a domain (`?domain=`) |
+| `GET` | `/rbac/roles/:role/permissions` | List permissions for a role in a domain (`?domain=`) |
+| `POST` | `/rbac/resources` | Register a child→parent resource link (`hierarchy` mode only) |
+| `DELETE` | `/rbac/resources` | Remove a child→parent resource link (`hierarchy` mode only) |
 
 ## Authentication schemes
 
@@ -104,6 +137,119 @@ Authorization: Bearer <google-id-token>
 The service differentiates internal JWTs from Google tokens by inspecting the
 signing algorithm (`HS256` vs `RS256`) and the `iss` claim — no extra header needed.
 
+## RBAC / Authorization
+
+RBAC is opt-in and layered on top of authentication. When `RBAC_ENABLED=true`, every request through the protected group is checked against a Casbin policy after the identity is resolved.
+
+### Model
+
+Uses **domain-scoped RBAC**: roles are tied to a tenant/group, so the same user can have different roles in different organizations.
+
+```
+enforcer.Enforce(identity.PrimaryIdentifier, identity.IdentifierGroupName, path, method)
+```
+
+- **sub** — `Identity.PrimaryIdentifier` (the authenticated user)
+- **dom** — `Identity.IdentifierGroupName` (the tenant); empty identities default to `"global"`
+- **obj** — the resource being accessed (request URL path, or any custom resource ID)
+- **act** — HTTP method (`GET`, `POST`, `DELETE`); use `*` in policy to match any
+
+Policies are stored in the `casbin_rule` table (auto-created by the gorm-adapter).
+
+### Match modes (`RBAC_MATCH_MODE`)
+
+Three modes control how the **resource** field is matched. Switch between them without changing any policy data — only the model changes at startup.
+
+| Mode | Env value | Resource matching | Best for |
+|---|---|---|---|
+| **Exact** | `exact` (default) | `resource == policy_resource` or policy uses `"*"` | Flat API routes |
+| **Glob** | `glob` | `keyMatch(resource, policy_resource)` — glob wildcards in policy | Path-prefix trees, folder structures |
+| **Hierarchy** | `hierarchy` | Exact match OR child inherits from parent via `g2` graph | Object graphs, org charts, ticket trees |
+
+#### Exact (default)
+
+```bash
+RBAC_MATCH_MODE=exact   # or omit entirely
+```
+
+Policy rows use literal resource strings. Use `"*"` to match everything:
+
+```json
+{"role":"admin","domain":"acme","resource":"*","action":"*"}
+```
+
+#### Glob
+
+```bash
+RBAC_MATCH_MODE=glob
+```
+
+Policy resources can contain glob wildcards. One policy covers an entire subtree:
+
+```json
+{"role":"pm","domain":"acme","resource":"/projects/acme/*","action":"*"}
+```
+
+Matches `/projects/acme/milestones`, `/projects/acme/tasks/42`, etc.
+
+#### Hierarchy
+
+```bash
+RBAC_MATCH_MODE=hierarchy
+```
+
+Resources form an explicit tree seeded via `POST /rbac/resources`. Grant a permission on a parent node and it cascades to all registered children:
+
+```bash
+# Build the resource tree
+curl -X POST /rbac/resources -d '{"child":"/projects/acme/milestones","parent":"/projects/acme"}'
+curl -X POST /rbac/resources -d '{"child":"/projects/acme/milestones/v1/tasks","parent":"/projects/acme/milestones"}'
+curl -X POST /rbac/resources -d '{"child":"/projects/acme/milestones/v1/tasks/42","parent":"/projects/acme/milestones/v1/tasks"}'
+
+# Grant access to the root — covers the whole subtree
+curl -X POST /rbac/permissions -d '{"role":"viewer","domain":"acme","resource":"/projects/acme","action":"GET"}'
+```
+
+A `viewer` accessing `/projects/acme/milestones/v1/tasks/42` is allowed because Casbin walks the `g2` chain upward and finds the matching policy at `/projects/acme`.
+
+### Superadmins
+
+`RBAC_SUPERADMIN` is a comma-separated list of `PrimaryIdentifier` values that bypass all policy checks. Use this to bootstrap the system before any policies exist.
+
+```bash
+RBAC_SUPERADMIN=alice,bob
+```
+
+### Bootstrap
+
+On a fresh deployment the policy table is empty — all requests are denied. Seed it via a superadmin:
+
+```bash
+ENABLED_PROVIDERS=basic,jwt JWT_SECRET=secret \
+RBAC_ENABLED=true RBAC_SUPERADMIN=alice \
+go run main.go
+
+# Grant role "editor" the ability to GET /me in domain "acme"
+curl -X POST http://localhost:8080/rbac/permissions \
+  -H "Authorization: Basic $(echo -n 'alice:password' | base64)" \
+  -H "Content-Type: application/json" \
+  -d '{"role":"editor","domain":"acme","resource":"/me","action":"GET"}'
+
+# Assign bob (whose IdentifierGroupName=acme) the editor role
+curl -X POST http://localhost:8080/rbac/roles \
+  -H "Authorization: Basic $(echo -n 'alice:password' | base64)" \
+  -H "Content-Type: application/json" \
+  -d '{"user":"bob","role":"editor","domain":"acme"}'
+```
+
+Bob can now `GET /me`. Any path/method not covered by a policy returns `403 Forbidden`.
+
+Use `*` as the resource or action wildcard to grant broad access:
+
+```json
+{"role":"admin","domain":"acme","resource":"*","action":"*"}
+```
+
 ## Integrating with a backend
 
 ### Gin middleware
@@ -147,32 +293,42 @@ and using the resolved identity from `GET /me`.
 ```
 identify/
 ├── auth/
-│   ├── provider.go      # Provider interface, ErrSkip, ErrDisabled
-│   ├── registry.go      # Registry: Register, Ready, ResolveFromHeader
-│   ├── basic.go         # Basic auth (bcrypt)
-│   ├── jwt.go           # Internal HMAC-SHA256 JWT (jti + sub resolution)
-│   ├── oidc.go          # Generic OIDC provider
-│   └── google.go        # Google OIDC convenience constructor
+│   ├── provider.go           # Provider interface, ErrSkip, ErrDisabled
+│   ├── registry.go           # Registry: Register, Ready, ResolveFromHeader
+│   └── providers/
+│       ├── basic.go          # Basic auth (bcrypt)
+│       ├── jwt.go            # Internal HMAC-SHA256 JWT (jti + sub resolution)
+│       ├── apikey.go         # API key provider (X-Api-Key header)
+│       ├── session.go        # Session token provider
+│       └── oidc/
+│           ├── oidc.go       # Generic OIDC/OAuth2 provider (JWKS validation)
+│           └── google.go     # Google OIDC convenience constructor
 ├── config/
-│   └── config.go        # All env var loading (single source of truth)
+│   └── config.go             # All env var loading (single source of truth)
 ├── database/
-│   └── db.go            # GORM + SQLite connection
+│   └── db.go                 # GORM + SQLite/Postgres connection
 ├── handlers/
-│   └── token.go         # POST /token — credential exchange → JWT issuance
+│   ├── token.go              # POST /auth, POST /token
+│   ├── apikey.go             # API key CRUD
+│   ├── session.go            # Session CRUD
+│   └── rbac.go               # RBAC role/permission management
 ├── middleware/
-│   └── auth.go          # Gin AuthMiddleware
+│   ├── auth.go               # AuthMiddleware — resolves identity (401 on failure)
+│   └── authz.go              # AuthzMiddleware — Casbin RBAC check (403 on denial)
 ├── models/
-│   ├── identity.go      # Identity model
-│   ├── credential.go    # Credential model (basic auth, issued JWTs, API keys, sessions)
-│   └── provider_link.go # ProviderLink model (external sub → Identity)
+│   ├── identity.go           # Identity model
+│   ├── credential.go         # Credential model (basic, jwt, apikey, session)
+│   └── provider_link.go      # ProviderLink model (external sub → Identity)
+├── rbac/
+│   └── enforcer.go           # Casbin enforcer init (domain RBAC model + gorm-adapter)
 └── main.go
 ```
 
 ## Roadmap
 
 - [x] Token issuance endpoints (exchange external token for internal JWT)
-- [ ] API key + session management endpoints
-- [ ] RBAC / access control (Casbin)
+- [x] API key + session management endpoints
+- [x] RBAC / access control (Casbin)
 - [ ] Additional OIDC providers (GitHub, Azure AD, Okta)
 - [ ] SAML provider
 - [ ] Go SDK for embedding in other services

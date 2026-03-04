@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 )
 
 // Config holds all server configuration loaded from environment variables.
@@ -34,10 +35,37 @@ type Config struct {
 	// SQLite:   path to the database file, e.g. "app.db" (default).
 	// Postgres: standard DSN, e.g. "host=localhost user=identify password=secret dbname=identify port=5432 sslmode=disable".
 	DatabaseURL string
+
+	// RBACEnabled controls whether the Casbin AuthzMiddleware is active.
+	// Reads RBAC_ENABLED; defaults to false.
+	RBACEnabled bool
+
+	// RBACSuperAdmins is the set of PrimaryIdentifiers that bypass RBAC checks.
+	// Reads RBAC_SUPERADMIN as a comma-separated list, e.g. "alice,bob".
+	RBACSuperAdmins map[string]bool
+
+	// RBACMatchMode selects the resource matching strategy for RBAC policies.
+	// Reads RBAC_MATCH_MODE; valid values: "exact" (default), "glob", "hierarchy".
+	RBACMatchMode string
 }
 
 // C is the package-level config loaded at startup.
 var C = Load()
+
+// parseSuperAdmins splits a comma-separated list of identifiers into a set.
+func parseSuperAdmins(raw string) map[string]bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	set := make(map[string]bool)
+	for _, id := range strings.Split(raw, ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			set[id] = true
+		}
+	}
+	return set
+}
 
 // Load reads all configuration from environment variables.
 func Load() *Config {
@@ -69,5 +97,8 @@ func Load() *Config {
 		Port:                 port,
 		DBDriver:             driver,
 		DatabaseURL:          dbURL,
+		RBACEnabled:          os.Getenv("RBAC_ENABLED") == "true",
+		RBACSuperAdmins:      parseSuperAdmins(os.Getenv("RBAC_SUPERADMIN")),
+		RBACMatchMode:        os.Getenv("RBAC_MATCH_MODE"),
 	}
 }

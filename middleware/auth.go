@@ -10,6 +10,11 @@ import (
 func AuthMiddleware(registry *auth.Registry) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		header := c.GetHeader("Authorization")
+		if header == "" {
+			if key := c.GetHeader("X-Api-Key"); key != "" {
+				header = "X-Api-Key " + key
+			}
+		}
 
 		identity, err := registry.ResolveFromHeader(c.Request.Context(), header)
 		if err != nil {
