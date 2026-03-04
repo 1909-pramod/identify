@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"identify/auth"
+	"identify/auth/providers"
+	oidcprovider "identify/auth/providers/oidc"
 	"identify/config"
 	"identify/database"
+	"identify/handlers"
 	"identify/middleware"
 	"identify/models"
 	"log"
@@ -21,16 +24,16 @@ func main() {
 	ctx := context.Background()
 	registry := auth.NewRegistry(cfg.EnabledProviders)
 
-	providers := []auth.Provider{
+	providerList := []auth.Provider{
 		// Internal JWT — registered first so it is tried before OIDC for Bearer tokens.
-		auth.NewJWTProvider(database.DB, cfg.JWTSecret),
+		providers.NewJWTProvider(database.DB, cfg.JWTSecret),
 		// Basic auth.
-		auth.NewBasicProvider(database.DB),
+		providers.NewBasicProvider(database.DB),
 		// Google OIDC — self-disables when GoogleClientID is empty.
-		auth.NewGoogleProvider(database.DB, cfg.GoogleClientID),
+		oidcprovider.NewGoogleProvider(database.DB, cfg.GoogleClientID),
 	}
 
-	for _, p := range providers {
+	for _, p := range providerList {
 		if err := registry.Register(ctx, p); err != nil {
 			log.Fatalf("auth: %v", err)
 		}
@@ -40,13 +43,21 @@ func main() {
 		log.Fatalf("auth: %v", err)
 	}
 
-	r := gin.Default()
-	r.Use(middleware.AuthMiddleware(registry))
+	tokenHandler := handlers.NewTokenHandler(registry, database.DB, cfg)
 
-	r.GET("/me", func(c *gin.Context) {
+	r := gin.Default()
+
+	// Public — no auth required.
+	r.POST("/auth", tokenHandler.Issue)    // credential → new JWT
+	r.POST("/token", tokenHandler.Validate) // JWT → identity + expiry
+
+	// Protected — identity injected by AuthMiddleware.
+	protected := r.Group("/")
+	protected.Use(middleware.AuthMiddleware(registry))
+	protected.GET("/me", func(c *gin.Context) {
 		identity, _ := c.Get("identity")
 		c.JSON(200, identity)
 	})
 
-	r.Run(":8080")
+	r.Run(":" + cfg.Port)
 }

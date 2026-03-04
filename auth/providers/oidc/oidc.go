@@ -1,4 +1,4 @@
-package auth
+package oidc
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"identify/auth"
 	"identify/models"
 	"strings"
 	"time"
@@ -49,7 +50,7 @@ func (p *OIDCProvider) Name() string { return p.name }
 // provider's OpenID configuration and sets up token verification.
 func (p *OIDCProvider) Init(ctx context.Context) error {
 	if p.clientID == "" {
-		return ErrDisabled
+		return auth.ErrDisabled
 	}
 	provider, err := gooidc.NewProvider(ctx, p.issuer)
 	if err != nil {
@@ -66,7 +67,7 @@ func (p *OIDCProvider) Resolve(ctx context.Context, value string) (*models.Ident
 	// If it doesn't match, let the registry try another provider.
 	iss, err := peekIssuer(value)
 	if err != nil || iss != p.issuer {
-		return nil, ErrSkip
+		return nil, auth.ErrSkip
 	}
 
 	idToken, err := p.verifier.Verify(ctx, value)

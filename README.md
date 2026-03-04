@@ -8,7 +8,8 @@ backends integrate once with **identify** and let it handle provider complexity.
 
 - **Pluggable provider system** — each auth scheme is a self-contained `Provider` that self-enables/disables based on config
 - **Basic auth** — `Basic base64(username:password)` with bcrypt password verification
-- **Internal JWT** — HMAC-SHA256 signed JWTs validated cryptographically (tokens never stored in DB)
+- **Token issuance** — `POST /token` exchanges any supported credential for an internally-issued HMAC-SHA256 JWT stored in the DB (enables revocation)
+- **Internal JWT** — HMAC-SHA256 signed JWTs; tokens issued via `/token` are tracked by `jti` in the DB; legacy sub-only tokens remain backward compatible
 - **Google OIDC** — Google ID tokens validated against Google's JWKS; identities auto-created on first login
 - **Unified identity model** — all providers resolve to a single `Identity` struct injected into Gin context
 - **External provider linking** — `ProviderLink` table maps external `sub` claims to internal identities; one user can link multiple providers
@@ -42,12 +43,14 @@ not listed is never initialised, even if its other env vars are set.
 | `ENABLED_PROVIDERS` | Registry | No providers active — server refuses to start |
 | `JWT_SECRET` | `jwt` provider | Provider init returns `ErrDisabled` |
 | `GOOGLE_CLIENT_ID` | `google` provider | Provider init returns `ErrDisabled` |
+| `TOKEN_LIFETIME_SECONDS` | `POST /token` | Defaults to `3600` (1 hour) |
 
 ## Endpoints
 
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/me` | Returns the resolved `Identity` for the current request |
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `POST` | `/token` | Any scheme | Exchange any credential for an internally-issued JWT |
+| `GET` | `/me` | Required | Returns the resolved `Identity` for the current request |
 
 ## Authentication schemes
 
@@ -62,11 +65,30 @@ Authorization: Basic base64(username:password)
 
 ### Internal JWT (Bearer)
 
-JWTs signed with `JWT_SECRET` using HMAC-SHA256. The `sub` claim must match
-`Identity.PrimaryIdentifier`. Tokens are **not** stored in the database.
+JWTs signed with `JWT_SECRET` using HMAC-SHA256. Obtain one by calling `POST /token`.
 
 ```
 Authorization: Bearer <hs256-signed-jwt>
+```
+
+Tokens issued by `/token` include a `jti` (JWT ID) claim and are stored in the
+`credentials` table, enabling future revocation by deleting or expiring the row.
+Tokens without `jti` are validated by matching the `sub` claim to
+`Identity.PrimaryIdentifier` (backward compatible).
+
+### Token issuance
+
+Exchange any credential for a long-lived internal JWT:
+
+```bash
+curl -X POST http://localhost:8080/token \
+  -H "Authorization: Basic $(echo -n 'user:password' | base64)"
+```
+
+Response:
+
+```json
+{"token": "eyJ...", "token_type": "Bearer", "expires_in": 3600}
 ```
 
 ### Google OIDC (Bearer)
@@ -128,23 +150,27 @@ identify/
 │   ├── provider.go      # Provider interface, ErrSkip, ErrDisabled
 │   ├── registry.go      # Registry: Register, Ready, ResolveFromHeader
 │   ├── basic.go         # Basic auth (bcrypt)
-│   ├── jwt.go           # Internal HMAC-SHA256 JWT
+│   ├── jwt.go           # Internal HMAC-SHA256 JWT (jti + sub resolution)
 │   ├── oidc.go          # Generic OIDC provider
 │   └── google.go        # Google OIDC convenience constructor
+├── config/
+│   └── config.go        # All env var loading (single source of truth)
 ├── database/
 │   └── db.go            # GORM + SQLite connection
+├── handlers/
+│   └── token.go         # POST /token — credential exchange → JWT issuance
 ├── middleware/
 │   └── auth.go          # Gin AuthMiddleware
 ├── models/
 │   ├── identity.go      # Identity model
-│   ├── credential.go    # Credential model (basic auth, API keys, sessions)
+│   ├── credential.go    # Credential model (basic auth, issued JWTs, API keys, sessions)
 │   └── provider_link.go # ProviderLink model (external sub → Identity)
 └── main.go
 ```
 
 ## Roadmap
 
-- [ ] Token issuance endpoints (exchange external token for internal JWT)
+- [x] Token issuance endpoints (exchange external token for internal JWT)
 - [ ] API key + session management endpoints
 - [ ] RBAC / access control (Casbin)
 - [ ] Additional OIDC providers (GitHub, Azure AD, Okta)

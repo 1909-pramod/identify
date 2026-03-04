@@ -1,6 +1,9 @@
 package config
 
-import "os"
+import (
+	"os"
+	"strconv"
+)
 
 // Config holds all server configuration loaded from environment variables.
 // This is the single place where os.Getenv is called — add new variables here.
@@ -16,6 +19,21 @@ type Config struct {
 	// GoogleClientID is the OAuth2 client ID for Google OIDC token validation.
 	// Required by the "google" provider; that provider self-disables when empty.
 	GoogleClientID string
+
+	// TokenLifetimeSeconds is how long issued JWTs remain valid.
+	// Reads TOKEN_LIFETIME_SECONDS; defaults to 3600 (1 hour).
+	TokenLifetimeSeconds int
+
+	// Port is the TCP port the HTTP server listens on. Defaults to "8080".
+	Port string
+
+	// DBDriver selects the database backend: "sqlite" (default) or "postgres".
+	DBDriver string
+
+	// DatabaseURL is the DSN passed to the selected driver.
+	// SQLite:   path to the database file, e.g. "app.db" (default).
+	// Postgres: standard DSN, e.g. "host=localhost user=identify password=secret dbname=identify port=5432 sslmode=disable".
+	DatabaseURL string
 }
 
 // C is the package-level config loaded at startup.
@@ -23,9 +41,33 @@ var C = Load()
 
 // Load reads all configuration from environment variables.
 func Load() *Config {
+	lifetime := 3600
+	if v := os.Getenv("TOKEN_LIFETIME_SECONDS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			lifetime = n
+		}
+	}
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+
+	driver := os.Getenv("DB_DRIVER")
+	if driver == "" {
+		driver = "sqlite"
+	}
+	dbURL := os.Getenv("DATABASE_URL")
+	if dbURL == "" && driver == "sqlite" {
+		dbURL = "app.db"
+	}
+
 	return &Config{
-		EnabledProviders: os.Getenv("ENABLED_PROVIDERS"),
-		JWTSecret:        os.Getenv("JWT_SECRET"),
-		GoogleClientID:   os.Getenv("GOOGLE_CLIENT_ID"),
+		EnabledProviders:     os.Getenv("ENABLED_PROVIDERS"),
+		JWTSecret:            os.Getenv("JWT_SECRET"),
+		GoogleClientID:       os.Getenv("GOOGLE_CLIENT_ID"),
+		TokenLifetimeSeconds: lifetime,
+		Port:                 port,
+		DBDriver:             driver,
+		DatabaseURL:          dbURL,
 	}
 }
