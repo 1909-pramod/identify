@@ -37,6 +37,14 @@ func main() {
 		providers.NewSessionProvider(database.DB),
 		// Google OIDC — self-disables when GoogleClientID is empty.
 		oidcprovider.NewGoogleProvider(database.DB, cfg.GoogleClientID),
+		// Azure AD OIDC — self-disables when AzureClientID or AzureTenantID is empty.
+		oidcprovider.NewAzureProvider(database.DB, cfg.AzureClientID, cfg.AzureTenantID),
+		// Okta OIDC — self-disables when OktaClientID or OktaDomain is empty.
+		oidcprovider.NewOktaProvider(database.DB, cfg.OktaClientID, cfg.OktaDomain),
+		// GitHub OAuth — validates opaque GitHub user tokens via the GitHub API.
+		// No config required; enable by adding "github" to ENABLED_PROVIDERS.
+		// Registered last among Bearer providers so OIDC providers get priority.
+		providers.NewGitHubProvider(database.DB),
 	}
 
 	for _, p := range providerList {

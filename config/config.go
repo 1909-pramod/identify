@@ -21,6 +21,22 @@ type Config struct {
 	// Required by the "google" provider; that provider self-disables when empty.
 	GoogleClientID string
 
+	// AzureClientID is the Application (client) ID registered in Azure Active Directory.
+	// Required by the "azure" provider; self-disables when empty.
+	AzureClientID string
+
+	// AzureTenantID is the Azure AD tenant (domain or GUID).
+	// Required by the "azure" provider; self-disables when empty.
+	AzureTenantID string
+
+	// OktaClientID is the Okta application client ID.
+	// Required by the "okta" provider; self-disables when empty.
+	OktaClientID string
+
+	// OktaDomain is the Okta organisation domain, e.g. "dev-12345.okta.com".
+	// Required by the "okta" provider; self-disables when empty.
+	OktaDomain string
+
 	// TokenLifetimeSeconds is how long issued JWTs remain valid.
 	// Reads TOKEN_LIFETIME_SECONDS; defaults to 3600 (1 hour).
 	TokenLifetimeSeconds int
@@ -93,6 +109,10 @@ func Load() *Config {
 		EnabledProviders:     os.Getenv("ENABLED_PROVIDERS"),
 		JWTSecret:            os.Getenv("JWT_SECRET"),
 		GoogleClientID:       os.Getenv("GOOGLE_CLIENT_ID"),
+		AzureClientID:        os.Getenv("AZURE_CLIENT_ID"),
+		AzureTenantID:        os.Getenv("AZURE_TENANT_ID"),
+		OktaClientID:         os.Getenv("OKTA_CLIENT_ID"),
+		OktaDomain:           os.Getenv("OKTA_DOMAIN"),
 		TokenLifetimeSeconds: lifetime,
 		Port:                 port,
 		DBDriver:             driver,

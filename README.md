@@ -13,6 +13,9 @@ backends integrate once with **identify** and let it handle provider complexity.
 - **Token issuance** — `POST /auth` exchanges any supported credential for an internally-issued HMAC-SHA256 JWT stored in the DB (enables revocation)
 - **Internal JWT** — HMAC-SHA256 signed JWTs; tokens issued via `/auth` are tracked by `jti` in the DB; legacy sub-only tokens remain backward compatible
 - **Google OIDC** — Google ID tokens validated against Google's JWKS; identities auto-created on first login
+- **Azure AD OIDC** — Azure AD ID tokens validated per-tenant; identities auto-created on first login
+- **Okta OIDC** — Okta ID tokens validated against your org's JWKS; identities auto-created on first login
+- **GitHub OAuth** — GitHub user OAuth tokens validated via the GitHub API; identities keyed by stable GitHub user ID
 - **Unified identity model** — all providers resolve to a single `Identity` struct injected into Gin context
 - **External provider linking** — `ProviderLink` table maps external `sub` claims to internal identities; one user can link multiple providers
 - **Domain RBAC** — Casbin-backed role-based access control scoped to each identity's group/tenant; opt-in via `RBAC_ENABLED`
@@ -46,6 +49,10 @@ not listed is never initialised, even if its other env vars are set.
 | `ENABLED_PROVIDERS` | Registry | No providers active — server refuses to start |
 | `JWT_SECRET` | `jwt` provider | Provider init returns `ErrDisabled` |
 | `GOOGLE_CLIENT_ID` | `google` provider | Provider init returns `ErrDisabled` |
+| `AZURE_CLIENT_ID` | `azure` provider | Provider init returns `ErrDisabled` |
+| `AZURE_TENANT_ID` | `azure` provider | Provider init returns `ErrDisabled` |
+| `OKTA_CLIENT_ID` | `okta` provider | Provider init returns `ErrDisabled` |
+| `OKTA_DOMAIN` | `okta` provider | Provider init returns `ErrDisabled` (e.g. `dev-12345.okta.com`) |
 | `TOKEN_LIFETIME_SECONDS` | `POST /auth`, sessions | Defaults to `3600` (1 hour) |
 | `RBAC_ENABLED` | RBAC middleware | RBAC disabled; all authenticated requests pass through |
 | `RBAC_SUPERADMIN` | RBAC middleware | No superadmins; all users subject to policy |
@@ -335,9 +342,12 @@ identify/
 │       ├── jwt.go            # Internal HMAC-SHA256 JWT (jti + sub resolution)
 │       ├── apikey.go         # API key provider (X-Api-Key header)
 │       ├── session.go        # Session token provider
+│       ├── github.go         # GitHub OAuth provider (GitHub API validation)
 │       └── oidc/
 │           ├── oidc.go       # Generic OIDC/OAuth2 provider (JWKS validation)
-│           └── google.go     # Google OIDC convenience constructor
+│           ├── google.go     # Google OIDC convenience constructor
+│           ├── azure.go      # Azure AD OIDC convenience constructor
+│           └── okta.go       # Okta OIDC convenience constructor
 ├── config/
 │   └── config.go             # All env var loading (single source of truth)
 ├── database/
@@ -364,7 +374,7 @@ identify/
 - [x] Token issuance endpoints (exchange external token for internal JWT)
 - [x] API key + session management endpoints
 - [x] RBAC / access control (Casbin)
-- [ ] Additional OIDC providers (GitHub, Azure AD, Okta)
+- [x] Additional OIDC providers (GitHub, Azure AD, Okta)
 - [ ] SAML provider
 - [ ] Go SDK for embedding in other services
 - [ ] PostgreSQL support for production deployments
