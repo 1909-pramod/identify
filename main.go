@@ -11,6 +11,7 @@ import (
 	"identify/middleware"
 	"identify/models"
 	"identify/rbac"
+	samlhandler "identify/saml"
 	"log"
 
 	"github.com/casbin/casbin/v2"
@@ -66,6 +67,17 @@ func main() {
 	// Public — no auth required.
 	r.POST("/auth", tokenHandler.Issue)     // credential → new JWT
 	r.POST("/token", tokenHandler.Validate) // JWT → identity + expiry
+
+	// SAML SP endpoints — activated when SAML_IDP_METADATA_URL is set.
+	if cfg.SAMLIDPMetadataURL != "" {
+		saml, err := samlhandler.New(database.DB, cfg)
+		if err != nil {
+			log.Fatalf("saml: %v", err)
+		}
+		r.GET("/saml/metadata", saml.Metadata)
+		r.GET("/saml/login", saml.InitiateLogin)
+		r.POST("/saml/acs", saml.ACS)
+	}
 
 	// Protected — identity injected by AuthMiddleware.
 	protected := r.Group("/")

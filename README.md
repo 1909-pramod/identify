@@ -16,6 +16,7 @@ backends integrate once with **identify** and let it handle provider complexity.
 - **Azure AD OIDC** — Azure AD ID tokens validated per-tenant; identities auto-created on first login
 - **Okta OIDC** — Okta ID tokens validated against your org's JWKS; identities auto-created on first login
 - **GitHub OAuth** — GitHub user OAuth tokens validated via the GitHub API; identities keyed by stable GitHub user ID
+- **SAML 2.0** — SP-initiated SSO via any SAML 2.0 IdP (Okta, Azure AD, Auth0, etc.); issues internal JWT after assertion validation
 - **Unified identity model** — all providers resolve to a single `Identity` struct injected into Gin context
 - **External provider linking** — `ProviderLink` table maps external `sub` claims to internal identities; one user can link multiple providers
 - **Domain RBAC** — Casbin-backed role-based access control scoped to each identity's group/tenant; opt-in via `RBAC_ENABLED`
@@ -57,6 +58,12 @@ not listed is never initialised, even if its other env vars are set.
 | `RBAC_ENABLED` | RBAC middleware | RBAC disabled; all authenticated requests pass through |
 | `RBAC_SUPERADMIN` | RBAC middleware | No superadmins; all users subject to policy |
 | `RBAC_MATCH_MODE` | RBAC middleware | Defaults to `exact`; also accepts `glob`, `hierarchy` |
+| `SAML_IDP_METADATA_URL` | SAML SP | SAML disabled; `/saml/*` routes not registered |
+| `SAML_SP_ENTITY_ID` | SAML SP | Required when SAML is enabled (e.g. `https://app.example.com`) |
+| `SAML_SP_ACS_URL` | SAML SP | Required when SAML is enabled (e.g. `https://app.example.com/saml/acs`) |
+| `SAML_REDIRECT_URL` | SAML SP | Default URL to redirect after login; can be overridden per-request |
+| `SAML_SP_KEY` | SAML SP | PEM RSA private key for signing requests; auto-generated if empty |
+| `SAML_SP_CERT` | SAML SP | PEM certificate matching `SAML_SP_KEY`; auto-generated if empty |
 
 ## Endpoints
 
@@ -66,6 +73,9 @@ not listed is never initialised, even if its other env vars are set.
 |---|---|---|
 | `POST` | `/auth` | Exchange any credential for an internally-issued JWT |
 | `POST` | `/token` | Validate a JWT and return the resolved identity + expiry |
+| `GET` | `/saml/metadata` | SP metadata XML (for IdP configuration); only when `SAML_IDP_METADATA_URL` is set |
+| `GET` | `/saml/login` | Initiate SP-initiated SSO; redirects to IdP (`?redirect_uri=` optional) |
+| `POST` | `/saml/acs` | Assertion Consumer Service; validates SAMLResponse, issues JWT, redirects |
 
 ### Protected (authentication required)
 
@@ -292,6 +302,53 @@ Use `*` as the resource or action wildcard to grant broad access:
 {"role":"admin","domain":"acme","resource":"*","action":"*"}
 ```
 
+## SAML 2.0
+
+SAML support is activated when `SAML_IDP_METADATA_URL` is set. Unlike header-based providers, SAML is a **browser redirect flow** — the user is sent to the IdP, authenticates there, and the IdP posts an assertion back to the ACS endpoint.
+
+### Setup
+
+1. **Configure the SP** — set the required env vars:
+
+   ```bash
+   SAML_IDP_METADATA_URL=https://your-idp.example.com/metadata
+   SAML_SP_ENTITY_ID=https://app.example.com
+   SAML_SP_ACS_URL=https://app.example.com/saml/acs
+   SAML_REDIRECT_URL=https://app.example.com/dashboard
+   ```
+
+2. **Register the SP with your IdP** — fetch the SP metadata and import it:
+
+   ```bash
+   curl http://localhost:8080/saml/metadata
+   ```
+
+   Provide the metadata XML to your IdP (Okta, Azure AD, Auth0, etc.) to establish the trust relationship.
+
+3. **Provide stable key/cert for production** — without `SAML_SP_KEY`/`SAML_SP_CERT`, an ephemeral key pair is generated at startup, requiring IdP reconfiguration on every restart:
+
+   ```bash
+   SAML_SP_KEY="$(cat sp.key)"
+   SAML_SP_CERT="$(cat sp.crt)"
+   ```
+
+### Login flow
+
+```
+Browser → GET /saml/login?redirect_uri=https://app.example.com/dashboard
+        → 302 redirect to IdP SSO URL with AuthnRequest
+        → User authenticates at IdP
+        → IdP POST /saml/acs with SAMLResponse
+        → identify validates assertion, issues JWT
+        → 302 redirect to https://app.example.com/dashboard?token=<jwt>
+```
+
+The resulting JWT is a standard internal token compatible with all other protected endpoints.
+
+### Identity mapping
+
+On first login, `identify` creates an `Identity` and a `ProviderLink` keyed by the assertion's `NameID` (stable across renames). The `PrimaryIdentifier` is set to the user's email attribute (from `email`, `mail`, or common SAML attribute OIDs) if available, otherwise the `NameID`.
+
 ## Integrating with a backend
 
 ### Gin middleware
@@ -366,15 +423,8 @@ identify/
 │   └── provider_link.go      # ProviderLink model (external sub → Identity)
 ├── rbac/
 │   └── enforcer.go           # Casbin enforcer init (domain RBAC model + gorm-adapter)
+├── saml/
+│   └── handler.go            # SAML SP: Metadata, InitiateLogin, ACS, JWT issuance
 └── main.go
 ```
 
-## Roadmap
-
-- [x] Token issuance endpoints (exchange external token for internal JWT)
-- [x] API key + session management endpoints
-- [x] RBAC / access control (Casbin)
-- [x] Additional OIDC providers (GitHub, Azure AD, Okta)
-- [ ] SAML provider
-- [ ] Go SDK for embedding in other services
-- [ ] PostgreSQL support for production deployments

@@ -63,6 +63,33 @@ type Config struct {
 	// RBACMatchMode selects the resource matching strategy for RBAC policies.
 	// Reads RBAC_MATCH_MODE; valid values: "exact" (default), "glob", "hierarchy".
 	RBACMatchMode string
+
+	// SAMLIDPMetadataURL is the URL of the IdP's SAML metadata XML.
+	// When set, the SAML SP endpoints (/saml/metadata, /saml/login, /saml/acs)
+	// are activated. When empty, SAML is disabled.
+	SAMLIDPMetadataURL string
+
+	// SAMLEntityID is the SP entity ID — typically the full URL of the SP
+	// metadata endpoint, e.g. "https://app.example.com".
+	SAMLEntityID string
+
+	// SAMLSPACSURL is the full URL of the Assertion Consumer Service endpoint,
+	// e.g. "https://app.example.com/saml/acs".
+	SAMLSPACSURL string
+
+	// SAMLRedirectURL is the default URL to redirect users to after a
+	// successful SAML login (token appended as ?token=…). Can be overridden
+	// per-request via the redirect_uri query parameter on /saml/login.
+	SAMLRedirectURL string
+
+	// SAMLSPKey is the PEM-encoded PKCS#1 RSA private key used to sign SAML
+	// requests. When empty (together with SAMLSPCert), an ephemeral key is
+	// generated at startup. Provide a stable key for production deployments.
+	SAMLSPKey string
+
+	// SAMLSPCert is the PEM-encoded X.509 certificate matching SAMLSPKey.
+	// When empty (together with SAMLSPKey), an ephemeral cert is generated.
+	SAMLSPCert string
 }
 
 // C is the package-level config loaded at startup.
@@ -120,5 +147,11 @@ func Load() *Config {
 		RBACEnabled:          os.Getenv("RBAC_ENABLED") == "true",
 		RBACSuperAdmins:      parseSuperAdmins(os.Getenv("RBAC_SUPERADMIN")),
 		RBACMatchMode:        os.Getenv("RBAC_MATCH_MODE"),
+		SAMLIDPMetadataURL:   os.Getenv("SAML_IDP_METADATA_URL"),
+		SAMLEntityID:         os.Getenv("SAML_SP_ENTITY_ID"),
+		SAMLSPACSURL:         os.Getenv("SAML_SP_ACS_URL"),
+		SAMLRedirectURL:      os.Getenv("SAML_REDIRECT_URL"),
+		SAMLSPKey:            os.Getenv("SAML_SP_KEY"),
+		SAMLSPCert:           os.Getenv("SAML_SP_CERT"),
 	}
 }
