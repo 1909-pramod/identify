@@ -75,7 +75,7 @@ func main() {
 	if err := waitForServer(baseURL+"/me", 30*time.Second); err != nil {
 		fatalf("server did not become ready: %v", err)
 	}
-	fmt.Println("Server ready — running tests\n")
+	fmt.Println("Server ready — running tests")
 
 	// ── 3. Test suite ─────────────────────────────────────────────────────────
 	var issuedToken string // set by the basic-auth test; used by subsequent tests
