@@ -1,0 +1,3 @@
+# Changes to CI/CD workflows require explicit owner approval.
+# This prevents anyone from modifying which branches trigger Actions.
+.github/workflows/ @1909-pramod
