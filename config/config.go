@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log"
 	"os"
 	"strconv"
 	"strings"
@@ -90,6 +91,11 @@ type Config struct {
 	// SAMLSPCert is the PEM-encoded X.509 certificate matching SAMLSPKey.
 	// When empty (together with SAMLSPKey), an ephemeral cert is generated.
 	SAMLSPCert string
+
+	// InternalAPISecret is a shared secret that gates access to internal
+	// service-to-service endpoints (e.g. POST /internal/users).
+	// Reads INTERNAL_API_SECRET. When empty, internal endpoints return 503.
+	InternalAPISecret string
 }
 
 // C is the package-level config loaded at startup.
@@ -132,9 +138,14 @@ func Load() *Config {
 		dbURL = "app.db"
 	}
 
+	jwtSecret := os.Getenv("JWT_SECRET")
+	if jwtSecret != "" && len(jwtSecret) < 32 {
+		log.Println("WARNING: JWT_SECRET is shorter than 32 bytes — use a longer secret in production")
+	}
+
 	return &Config{
 		EnabledProviders:     os.Getenv("ENABLED_PROVIDERS"),
-		JWTSecret:            os.Getenv("JWT_SECRET"),
+		JWTSecret:            jwtSecret,
 		GoogleClientID:       os.Getenv("GOOGLE_CLIENT_ID"),
 		AzureClientID:        os.Getenv("AZURE_CLIENT_ID"),
 		AzureTenantID:        os.Getenv("AZURE_TENANT_ID"),
@@ -153,5 +164,6 @@ func Load() *Config {
 		SAMLRedirectURL:      os.Getenv("SAML_REDIRECT_URL"),
 		SAMLSPKey:            os.Getenv("SAML_SP_KEY"),
 		SAMLSPCert:           os.Getenv("SAML_SP_CERT"),
+		InternalAPISecret:    os.Getenv("INTERNAL_API_SECRET"),
 	}
 }

@@ -61,8 +61,12 @@ func main() {
 	tokenHandler := handlers.NewTokenHandler(registry, database.DB, cfg)
 	apiKeyHandler := handlers.NewAPIKeyHandler(database.DB)
 	sessionHandler := handlers.NewSessionHandler(database.DB, cfg)
+	userHandler := handlers.NewUserHandler(database.DB, cfg.InternalAPISecret)
 
 	r := gin.Default()
+
+	// Internal service-to-service — protected by X-Internal-Token header.
+	r.POST("/internal/users", userHandler.Create)
 
 	// Public — no auth required.
 	r.POST("/auth", tokenHandler.Issue)     // credential → new JWT
