@@ -21,9 +21,9 @@ type fakeProvider struct {
 	identity *models.Identity
 }
 
-func (f *fakeProvider) Name() string                                             { return "fake" }
-func (f *fakeProvider) Init(_ context.Context) error                            { return nil }
-func (f *fakeProvider) Prefix() string                                          { return "Fake " }
+func (f *fakeProvider) Name() string                 { return "fake" }
+func (f *fakeProvider) Init(_ context.Context) error { return nil }
+func (f *fakeProvider) Prefix() string               { return "Fake " }
 func (f *fakeProvider) Resolve(_ context.Context, _ string) (*models.Identity, error) {
 	return f.identity, nil
 }

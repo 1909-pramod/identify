@@ -30,8 +30,8 @@ type meResponse struct {
 	UserType            string     `json:"user_type,omitempty"`
 	ExpiryAt            *time.Time `json:"expiry_at,omitempty"`
 	// RBAC fields — only present when RBAC_ENABLED=true
-	Roles       []string `json:"roles,omitempty"`
-	IsSuperAdmin bool    `json:"is_super_admin,omitempty"`
+	Roles        []string `json:"roles,omitempty"`
+	IsSuperAdmin bool     `json:"is_super_admin,omitempty"`
 }
 
 // Get handles GET /me.

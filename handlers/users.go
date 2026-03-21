@@ -11,8 +11,8 @@ import (
 )
 
 type UserHandler struct {
-	db              *gorm.DB
-	internalSecret  string
+	db             *gorm.DB
+	internalSecret string
 }
 
 func NewUserHandler(db *gorm.DB, internalSecret string) *UserHandler {

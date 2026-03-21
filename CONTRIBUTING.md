@@ -9,17 +9,40 @@ the project locally, coding conventions, and the pull request process.
 git clone https://github.com/your-org/identify.git
 cd identify
 go mod tidy
+make install-hooks                                          # install pre-commit checks (once)
 ENABLED_PROVIDERS=basic,jwt JWT_SECRET=dev-secret go run main.go
 ```
 
 Requires **Go 1.22+**.
 
+## Local pre-commit checks
+
+Run once after cloning to install the Git hook:
+
+```bash
+make install-hooks
+```
+
+This points Git at `.githooks/pre-commit`, which runs on every `git commit`:
+
+| Check | Command |
+|---|---|
+| Formatting | `gofmt -l .` |
+| Static analysis | `go vet ./...` |
+| Tests | `go test -count=1 ./...` |
+
+To run the checks manually without committing:
+
+```bash
+.githooks/pre-commit
+```
+
 ## Running tests
 
 ```bash
-go test ./...          # unit tests
-go test -race ./...    # race detector (run before every PR)
-go vet ./...           # static analysis
+make test              # race detector + all packages
+go test ./...          # quick run without race detector
+go vet ./...           # static analysis only
 ```
 
 ## Linting

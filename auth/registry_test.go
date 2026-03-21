@@ -9,14 +9,14 @@ import (
 
 // stubProvider is a minimal Provider implementation for registry tests.
 type stubProvider struct {
-	name    string
-	prefix  string
-	initErr error
-	identity *models.Identity
+	name       string
+	prefix     string
+	initErr    error
+	identity   *models.Identity
 	resolveErr error
 }
 
-func (s *stubProvider) Name() string  { return s.name }
+func (s *stubProvider) Name() string   { return s.name }
 func (s *stubProvider) Prefix() string { return s.prefix }
 func (s *stubProvider) Init(_ context.Context) error {
 	return s.initErr

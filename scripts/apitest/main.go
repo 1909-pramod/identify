@@ -185,9 +185,9 @@ func main() {
 			return err
 		}
 		var body struct {
-			Valid     bool             `json:"valid"`
-			Identity  models.Identity  `json:"identity"`
-			ExpiresAt *time.Time       `json:"expires_at"`
+			Valid     bool            `json:"valid"`
+			Identity  models.Identity `json:"identity"`
+			ExpiresAt *time.Time      `json:"expires_at"`
 		}
 		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 			return fmt.Errorf("decode response: %w", err)

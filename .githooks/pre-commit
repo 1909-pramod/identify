@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Pre-commit hook — runs the same checks as CI so failures are caught locally.
+# Install once with:  make install-hooks
+# Or manually:        git config core.hooksPath .githooks
+set -euo pipefail
+
+echo "▶ gofmt"
+unformatted=$(gofmt -l .)
+if [ -n "$unformatted" ]; then
+  echo "  These files need formatting (run: gofmt -w .):"
+  echo "$unformatted" | sed 's/^/  /'
+  exit 1
+fi
+
+echo "▶ go vet"
+go vet ./...
+
+echo "▶ go test"
+go test -count=1 ./...
+
+echo "✓ all checks passed"

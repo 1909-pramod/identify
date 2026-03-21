@@ -3,14 +3,14 @@ package models
 import "time"
 
 type Identity struct {
-    ID uint `gorm:"primaryKey"`
+	ID uint `gorm:"primaryKey"`
 
-    PrimaryIdentifier   string
-    IdentifierGroupName string
-    IdentifierGroupType string
-    UserType            string
+	PrimaryIdentifier   string
+	IdentifierGroupName string
+	IdentifierGroupType string
+	UserType            string
 
-    CreatedAt time.Time
-    UpdatedAt time.Time
-    ExpiryAt  *time.Time
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	ExpiryAt  *time.Time
 }
