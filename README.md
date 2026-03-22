@@ -24,6 +24,26 @@ backends integrate once with **identify** and let it handle provider complexity.
 
 ## Quick start
 
+### Docker / Podman (recommended)
+
+```bash
+# Clone and start with SQLite — zero external dependencies
+git clone https://github.com/your-org/identify
+cd identify
+docker compose up -d        # or: podman compose up -d
+```
+
+The server starts at `http://localhost:8080` with `basic` and `jwt` providers enabled.
+Set environment variables in `docker-compose.yml` to customise providers and secrets.
+
+**Postgres** (optional):
+
+```bash
+docker compose --profile postgres up -d
+```
+
+### From source
+
 ```bash
 # Basic auth only
 ENABLED_PROVIDERS=basic go run main.go
@@ -391,6 +411,8 @@ and using the resolved identity from `GET /me`.
 
 ```
 identify/
+├── Dockerfile            # Multi-stage build (CGO + alpine runtime)
+├── docker-compose.yml    # SQLite default; --profile postgres for Postgres
 ├── auth/
 │   ├── provider.go           # Provider interface, ErrSkip, ErrDisabled
 │   ├── registry.go           # Registry: Register, Ready, ResolveFromHeader

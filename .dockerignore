@@ -1,0 +1,9 @@
+.git
+.env
+*.md
+app.db
+*.out
+*.test
+coverage.*
+*.coverprofile
+scripts/
