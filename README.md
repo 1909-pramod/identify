@@ -1,5 +1,9 @@
 # identify
 
+[![CI](https://github.com/1909-pramod/identify/actions/workflows/ci.yml/badge.svg)](https://github.com/1909-pramod/identify/actions/workflows/ci.yml)
+[![Go version](https://img.shields.io/github/go-mod/go-version/1909-pramod/identify)](go.mod)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A modular authentication service that acts as an auth layer for backend applications.
 Instead of integrating each service directly with Google, LDAP, SAML, or other providers,
 backends integrate once with **identify** and let it handle provider complexity.
@@ -392,6 +396,10 @@ r.GET("/protected", func(c *gin.Context) {
 
 Any language can integrate by forwarding the `Authorization` header to identify
 and using the resolved identity from `GET /me`.
+
+### Client SDKs
+
+Official SDKs are available for JavaScript/TypeScript and Python — see [**identify-sdk**](https://github.com/1909-pramod/identify-sdk/blob/main/README.md) for installation and usage.
 
 ## Adding a new provider
 
